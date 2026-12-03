@@ -1,0 +1,16 @@
+# Secrets : ne jamais commiter de clé d'API
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Traces brutes de développement (les traces d'évaluation finales vont dans results/)
+traces/
+
+# Éditeurs / système
+.vscode/
+.idea/
+.DS_Store
