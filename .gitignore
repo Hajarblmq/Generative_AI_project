@@ -14,3 +14,7 @@ traces/
 .vscode/
 .idea/
 .DS_Store
+
+# Fichiers générés (recalculables)
+data/chunks.jsonl
+data/index/
