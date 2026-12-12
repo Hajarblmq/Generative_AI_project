@@ -23,13 +23,13 @@ TRACES_FILE = TRACES_DIR / "traces.jsonl"
 RESULTS_DIR = ROOT / "results"                      # résultats bruts et tableau final
 
 # --- LLM (n'importe quelle API compatible OpenAI) ----------------------------
-# Groq (gratuit) : https://api.groq.com/openai/v1   modèle : llama-3.3-70b-versatile
+# Groq (gratuit) : https://api.groq.com/openai/v1   modèle : openai/gpt-oss-120b
 # Ollama (local) : http://localhost:11434/v1        modèle : qwen2.5:7b    clé : ollama
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
-LLM_MODEL = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")
+LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
 LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0"))   # 0 = réponses reproductibles
-LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "600"))
+LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "2000"))
 
 # --- TMDB (outils de l'agent, étape 3) ---------------------------------------
 TMDB_API_KEY = os.getenv("TMDB_API_KEY", "")
