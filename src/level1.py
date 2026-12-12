@@ -54,13 +54,28 @@ def format_passages(chunks: list[dict]) -> str:
     return "\n\n".join(f"[{i}] {c['text']}" for i, c in enumerate(chunks, start=1))
 
 
-def cited_sources(answer: str, chunks: list[dict]) -> list[dict]:
-    """Les passages réellement cités dans la réponse ([n]), sans doublon, dans l'ordre."""
+# Citations acceptées : [2] et aussi le format propre à gpt-oss, 【2】 ou 【2†L1-L4】.
+CITATION_RE = re.compile(r"[\[【](\d+)(?:†[^\]】]*)?[\]】]")
+
+
+def clean_citations(answer: str) -> str:
+    """Ramène toutes les citations au format [n]."""
+    return CITATION_RE.sub(lambda m: f"[{m.group(1)}]", answer)
+
+
+def cited_numbers(answer: str, k: int) -> list[int]:
+    """Numéros des passages cités dans la réponse, sans doublon, dans l'ordre (entre 1 et k)."""
     numbers = []
-    for n in re.findall(r"\[(\d+)\]", answer):
+    for n in CITATION_RE.findall(answer):
         n = int(n)
-        if 1 <= n <= len(chunks) and n not in numbers:
+        if 1 <= n <= k and n not in numbers:
             numbers.append(n)
+    return numbers
+
+
+def cited_sources(answer: str, chunks: list[dict]) -> list[dict]:
+    """Les passages réellement cités dans la réponse, avec titre, section et lien."""
+    numbers = cited_numbers(answer, len(chunks))
     return [
         {"n": n, "chunk_id": chunks[n - 1]["chunk_id"], "doc_id": chunks[n - 1]["doc_id"],
          "title": chunks[n - 1]["title"], "section": chunks[n - 1]["section"], "url": chunks[n - 1]["url"]}
@@ -85,7 +100,7 @@ def answer(question: str, history: list | None = None, test_id: str | None = Non
 
         resp = chat(messages)
         trace.add_llm_call(resp, purpose="answer")
-        text = resp.text.strip()
+        text = clean_citations(resp.text.strip())
         sources = cited_sources(text, retrieved)
     except Exception as e:  # l'erreur est tracée, pas cachée
         error = f"{type(e).__name__}: {e}"
