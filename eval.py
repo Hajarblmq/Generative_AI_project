@@ -40,7 +40,7 @@ import config
 from scripts.check_tests import contains, normalize
 from src.level1 import cited_numbers
 
-LEVELS = {0: "src.level0", 1: "src.level1", 2: "src.level2"}
+LEVELS = {0: "src.level0", 1: "src.level1", 2: "src.level2", 3: "src.level3"}
 K = 5
 TRIALS = 3   # essais par tâche, pour pass^3
 

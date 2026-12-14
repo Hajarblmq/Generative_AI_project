@@ -109,8 +109,12 @@ def describe(action: dict) -> str:
 class Agent:
     """Une conversation : historique, liste « à voir », actions en attente de confirmation."""
 
-    def __init__(self, watchlist: Watchlist | None = None):
+    level = 2
+
+    def __init__(self, watchlist: Watchlist | None = None, search=None, top_k: int = TOP_K):
         self.watchlist = watchlist if watchlist is not None else Watchlist()
+        self.search = search or (lambda query, k: get_retriever().search(query, k=k))   # niveau 3 : RAG avancé
+        self.top_k = top_k
         self.history: list[dict] = []     # messages user / assistant (sans le détail des outils)
         self.pending: list[dict] = []     # actions proposées, en attente du « oui »
         self.retrieved: list[dict] = []   # passages numérotés [1], [2]... vus pendant la requête
@@ -119,7 +123,7 @@ class Agent:
 
     def _tool(self, name: str, args: dict):
         if name == "search_documents":
-            chunks = get_retriever().search(args["query"], k=TOP_K)
+            chunks = self.search(args["query"], self.top_k)
             start = len(self.retrieved)
             self.retrieved += chunks
             return [{"ref": f"[{start + i + 1}]", "film": f"{c['title']} ({c['year']})",
@@ -185,7 +189,7 @@ class Agent:
     # --- Un tour de conversation ---------------------------------------------------------------
 
     def ask(self, user_text: str, test_id: str | None = None, save_trace: bool = True) -> dict:
-        trace = Trace(level=2, query=user_text, test_id=test_id)
+        trace = Trace(level=self.level, query=user_text, test_id=test_id)
         self.retrieved = []
         answer, error = "", None
 
@@ -210,7 +214,7 @@ class Agent:
         trace.finish(answer=answer, sources=sources, error=error)
         if save_trace:
             trace.save()
-        return {"level": 2, "answer": answer, "sources": sources, "retrieved": list(self.retrieved),
+        return {"level": self.level, "answer": answer, "sources": sources, "retrieved": list(self.retrieved),
                 "pending": list(self.pending), "trace": trace.data}
 
     def _loop(self, user_text: str, trace: Trace) -> str:
@@ -253,9 +257,9 @@ def answer(question: str, history: list | None = None, test_id: str | None = Non
     return agent.ask(question, test_id=test_id, save_trace=save_trace)
 
 
-if __name__ == "__main__":
-    agent = Agent()   # liste persistante : data/watchlist.json
-    print("CinéBot (niveau 2). Tapez « quitter » pour sortir.\n")
+def chat_loop(agent: Agent) -> None:
+    """Conversation dans le terminal (utilisée par les niveaux 2 et 3)."""
+    print(f"CinéBot (niveau {agent.level}). Tapez « quitter » pour sortir.\n")
     while True:
         try:
             q = input("vous > ").strip()
@@ -273,3 +277,7 @@ if __name__ == "__main__":
         tools = [s["tool"] for s in t["steps"] if s["kind"] == "tool_call"]
         print(f"   — outils : {', '.join(tools) or 'aucun'} · {t['llm_calls']} appels LLM · "
               f"{t['total_tokens']} tokens · {t['latency_s']} s\n")
+
+
+if __name__ == "__main__":
+    chat_loop(Agent())   # liste persistante : data/watchlist.json
