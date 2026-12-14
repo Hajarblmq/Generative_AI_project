@@ -26,6 +26,8 @@ Usage :
     python eval.py --levels 1          # un seul niveau
     python eval.py --only D01,X01      # quelques cas (pour tester)
     python eval.py --table             # renoter et réafficher le tableau sans rien rejouer
+    python eval.py --set hard          # seulement les questions difficiles (champ "set": "hard")
+    python eval.py --set initial       # seulement le jeu de test initial
 """
 import argparse
 import importlib
@@ -257,7 +259,7 @@ def summarize(level: int, tests: list[dict]) -> dict | None:
     }
 
 
-def print_table(levels: list[int], tests: list[dict]) -> None:
+def print_table(levels: list[int], tests: list[dict], name: str = "results") -> None:
     lines = [s for s in (summarize(lv, tests) for lv in levels) if s]
     if not lines:
         print("Aucun résultat.")
@@ -267,10 +269,10 @@ def print_table(levels: list[int], tests: list[dict]) -> None:
     md += ["| " + " | ".join(str(s[c]) for c in cols) + " |" for s in lines]
     table = "\n".join(md)
     print("\n" + table)
-    (config.RESULTS_DIR / "results.md").write_text(table + "\n", encoding="utf-8")
-    (config.RESULTS_DIR / "results.json").write_text(json.dumps(lines, ensure_ascii=False, indent=2),
+    (config.RESULTS_DIR / f"{name}.md").write_text(table + "\n", encoding="utf-8")
+    (config.RESULTS_DIR / f"{name}.json").write_text(json.dumps(lines, ensure_ascii=False, indent=2),
                                                       encoding="utf-8")
-    print(f"\nTableau enregistré dans results/results.md et results/results.json")
+    print(f"\nTableau enregistré dans results/{name}.md et results/{name}.json")
 
 
 def main():
@@ -280,9 +282,13 @@ def main():
     p.add_argument("--fresh", action="store_true", help="rejouer les cas choisis même s'ils sont déjà faits")
     p.add_argument("--table", action="store_true", help="afficher le tableau sans rien rejouer")
     p.add_argument("--pause", type=float, default=0, help="secondes entre deux cas (limite de débit)")
+    p.add_argument("--set", choices=["all", "initial", "hard"], default="all",
+                   help="jeu de test : tout, initial (41 cas) ou difficile (ajouté ensuite)")
     args = p.parse_args()
 
     tests = [json.loads(l) for l in open(config.TESTS_FILE, encoding="utf-8") if l.strip()]
+    if args.set != "all":
+        tests = [t for t in tests if t.get("set", "initial") == args.set]
     if args.only:
         wanted = set(args.only.split(","))
         tests = [t for t in tests if t["id"] in wanted]
@@ -290,7 +296,7 @@ def main():
     if not args.table:
         for level in args.levels:
             run_level(level, tests, args.fresh, args.pause)
-    print_table(args.levels, tests)
+    print_table(args.levels, tests, "results" if args.set == "all" else f"results_{args.set}")
 
 
 if __name__ == "__main__":

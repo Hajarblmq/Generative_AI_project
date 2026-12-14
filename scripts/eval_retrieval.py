@@ -55,9 +55,13 @@ def main():
         passage_ranks.append(p)
         print(f"{t['id']:<4} {str(f or 'RATÉ'):<6} {str(p or 'RATÉ'):<8} {t['question'][:70]}")
 
-    print(f"\n{len(tests)} questions « doc »")
-    summary("FILM", film_ranks)
-    summary("PASSAGE", passage_ranks)
+    for name in ("initial", "hard", "tout"):
+        idx = [i for i, t in enumerate(tests) if name == "tout" or t.get("set", "initial") == name]
+        if not idx:
+            continue
+        print(f"\n{name.upper()} : {len(idx)} questions « doc »")
+        summary("FILM", [film_ranks[i] for i in idx])
+        summary("PASSAGE", [passage_ranks[i] for i in idx])
 
 
 if __name__ == "__main__":

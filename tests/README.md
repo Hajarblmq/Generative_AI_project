@@ -32,3 +32,16 @@ Une ligne JSON par cas. `python scripts/check_tests.py` vérifie leur cohérence
 ```
 `keywords` est une liste de groupes : **chaque groupe** doit apparaître dans la réponse, et **un seul
 synonyme par groupe** suffit (ex. `[["1932"], ["clarksdale"]]` exige l'année ET la ville).
+
+## Questions difficiles (`"set": "hard"`, ajoutées après l'évaluation des niveaux 0 à 2)
+
+Avec les 41 cas initiaux, les niveaux 1 et 2 atteignaient déjà 100 % d'exactitude : impossible de
+mesurer l'apport de l'extension (RAG avancé). Nous avons donc ajouté **15 cas plus difficiles pour la
+recherche**, écrits sans regarder les réponses des systèmes et rejoués à **tous** les niveaux :
+
+| Catégorie | Nb | Difficulté visée |
+|---|---|---|
+| `doc` (H01–H12) | 12 | Détail au fond d'un long article (jusqu'à 55 passages pour un film), dans une section secondaire (analyse, références, différences avec le roman) ; questions sans titre ; distracteurs (A113 dans Toy Story **et** WALL-E, deux chiens du Doc) ; réponses en plusieurs parties |
+| `absent` (HX1–HX3) | 3 | Le film et le personnage sont dans le corpus, mais pas l'information demandée (acteur, race du chien) ou prémisse fausse : tentation de compléter de mémoire |
+
+`python eval.py --set hard` évalue seulement ces cas ; `--set initial` les 41 cas d'origine.
