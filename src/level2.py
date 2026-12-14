@@ -82,7 +82,8 @@ confirmation à l'utilisateur. Termine alors par un court résumé de ce que tu 
 5. Si la demande est ambiguë (par exemple plusieurs films correspondent et rien ne permet de \
 choisir), n'appelle AUCUN outil d'écriture : pose une question de précision en listant les possibilités.
 6. Si un outil renvoie une erreur (film déjà dans la liste, introuvable...), explique-la simplement.
-7. Si la demande ne concerne ni le cinéma ni les séries, refuse poliment en une phrase, sans outil."""
+7. Si la demande ne concerne ni le cinéma ni les séries, refuse poliment en une phrase, sans outil.
+8. N'affiche jamais les identifiants techniques (tmdb_id) : titre et année suffisent à l'utilisateur."""
 
 YES = ("oui", "yes", "ok", "d accord", "daccord", "confirme", "je confirme", "vas y", "go", "valide")
 NO = ("non", "no", "annule", "stop", "pas question")

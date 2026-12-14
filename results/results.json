@@ -28,5 +28,20 @@
     "Tokens/req.": "1388",
     "Latence (s)": "6.96 (méd. 7.53)",
     "Cas joués": 31
+  },
+  {
+    "Niveau": 2,
+    "Recall@5": "1.00 (21/21)",
+    "MRR": "0.93",
+    "Exactitude": "1.00 (21/21)",
+    "Sources": "1.00 (21/21)",
+    "Abstention": "1.00 (5/5)",
+    "Fausses abst.": "0.00 (0/21)",
+    "Précision/refus": "1.00 (5/5)",
+    "Succès tâches": "1.00 (30/30)",
+    "pass^3": "1.00 (10/10)",
+    "Tokens/req.": "3715",
+    "Latence (s)": "11.04 (méd. 7.78)",
+    "Cas joués": 61
   }
 ]

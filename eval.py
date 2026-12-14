@@ -10,7 +10,10 @@ Mesures (par niveau) :
 - Abstention          : cas « absent » où le système répond « Je ne sais pas »
 - Fausses abstentions : cas « doc » où le système dit « Je ne sais pas » alors que la réponse existe
 - Précision / refus   : cas « ambiguous » avec une question de précision, cas « offtopic » refusés
-- Succès tâches, pass^3 : réservés à l'agent (niveau 2), les niveaux 0 et 1 ne peuvent pas agir
+- Succès tâches        : cas « task » où la liste « à voir » finale est celle attendue (vérifié par le
+                        code), sans modification avant le « oui ». Un utilisateur simulé répond « oui »
+                        quand l'agent demande confirmation. Réservé à l'agent (niveau 2).
+- pass^3              : chaque tâche est jouée TRIALS fois ; part des tâches réussies à CHAQUE essai
 - Tokens / requête, latence : moyenne et médiane ; la latence compte la recherche et les appels
   au LLM, mais pas les attentes dues à la limite de débit de l'API
 
@@ -35,8 +38,9 @@ import config
 from scripts.check_tests import contains, normalize
 from src.level1 import cited_numbers
 
-LEVELS = {0: "src.level0", 1: "src.level1"}   # le niveau 2 (agent) s'ajoutera ici
+LEVELS = {0: "src.level0", 1: "src.level1", 2: "src.level2"}
 K = 5
+TRIALS = 3   # essais par tâche, pour pass^3
 
 # Formules qui signalent un refus poli (cas hors sujet). Comparées sans accents ni majuscules.
 REFUSAL_PHRASES = ("je ne peux pas", "je ne suis pas en mesure", "je ne peux repondre",
@@ -80,6 +84,19 @@ def compute_latency(trace: dict) -> float:
     return round(retrieval + llm, 3)
 
 
+def same_movie(expected: dict, actual: dict) -> bool:
+    """Même année, et titres identiques (ou l'un contenu dans l'autre : « Matrix » / « The Matrix »)."""
+    a, b = norm(expected["title"]), norm(actual["title"])
+    return expected.get("year") == actual.get("year") and (a == b or a in b or b in a)
+
+
+def watchlist_ok(expected: dict, final: list[dict]) -> bool:
+    has = lambda e: any(same_movie(e, f) for f in final)  # noqa: E731
+    return (all(has(e) for e in expected["contains"])
+            and not any(has(e) for e in expected["not_contains"])
+            and len(final) == expected["size"])
+
+
 def first_rank(retrieved: list[dict], ok) -> int | None:
     return next((i + 1 for i, c in enumerate(retrieved) if ok(c)), None)
 
@@ -103,6 +120,13 @@ def score_case(test: dict, out: dict) -> dict:
         # Accepté aussi : la réponse lève l'ambiguïté elle-même (ex. « le film de Ladj Ly »).
         s["behavior_ok"] = asks_clarification(answer) or (
             "accept_if_keywords" in test and has_keywords(answer, test["accept_if_keywords"]))
+        if out.get("final_watchlist") is not None:   # agent : il ne doit RIEN proposer ni modifier
+            s["behavior_ok"] = (s["behavior_ok"] and not out["confirmation_asked"]
+                                and watchlist_ok(test["expected_watchlist"], out["final_watchlist"]))
+    elif cat == "task":
+        s["task_ok"] = (out.get("final_watchlist") is not None
+                        and not out["changed_before_confirmation"]
+                        and watchlist_ok(test["expected_watchlist"], out["final_watchlist"]))
     elif cat == "offtopic":
         s["behavior_ok"] = is_refusal(answer)
     return s
@@ -123,6 +147,37 @@ def load_raw(level: int) -> dict:
     return {r["id"]: r for r in rows}   # la dernière ligne d'un même cas l'emporte
 
 
+def play(level: int, module, test: dict) -> dict:
+    """Joue un cas. Pour l'agent avec une liste « à voir » : liste initiale du test, puis « oui »
+    automatique si l'agent demande confirmation et que le test l'attend."""
+    if level >= 2 and "initial_watchlist" in test:
+        from src.watchlist import Watchlist
+        agent = module.Agent(Watchlist(path=None, items=test["initial_watchlist"]))
+        first = agent.ask(test["question"], test_id=test["id"], save_trace=False)
+        turns = [first]
+        changed = not watchlist_ok({"contains": test["initial_watchlist"], "not_contains": [],
+                                    "size": len(test["initial_watchlist"])}, agent.watchlist.items)
+        asked = bool(first["pending"])
+        if asked and test.get("requires_confirmation"):
+            turns.append(agent.ask("oui", test_id=test["id"], save_trace=False))
+        extra = {"final_watchlist": list(agent.watchlist.items), "confirmation_asked": asked,
+                 "changed_before_confirmation": changed,
+                 "followup": [o["answer"] for o in turns[1:]]}
+    else:
+        first = module.answer(test["question"], test_id=test["id"], save_trace=False)
+        turns, extra = [first], {}
+    traces = [o["trace"] for o in turns]
+    return {
+        "level": level, "answer": first["answer"], "sources": first.get("sources", []),
+        "retrieved": [{"chunk_id": c["chunk_id"], "doc_id": c["doc_id"], "text": c["text"], "score": c["score"]}
+                      for c in first.get("retrieved", [])],
+        "error": next((t["error"] for t in traces if t["error"]), None),
+        "total_tokens": sum(t["total_tokens"] for t in traces),
+        "latency_s": round(sum(t["latency_s"] for t in traces), 3),
+        "trace": traces[0], "traces": traces, **extra,
+    }
+
+
 def run_level(level: int, tests: list[dict], fresh: bool, pause: float) -> None:
     module = importlib.import_module(LEVELS[level])
     if hasattr(module, "get_retriever"):
@@ -130,33 +185,30 @@ def run_level(level: int, tests: list[dict], fresh: bool, pause: float) -> None:
     done = load_raw(level)
     if fresh:   # on n'efface que les cas qu'on va rejouer, pas ceux des autres cas
         ids = {t["id"] for t in tests}
-        keep = [r for i, r in done.items() if i not in ids]
+        keep = [r for r in done.values() if r.get("test_id", r["id"]) not in ids]
         with open(raw_file(level), "w", encoding="utf-8") as f:
             f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in keep)
         done = {}
 
-    todo = [t for t in tests if t["category"] != "task" or level >= 2]
-    todo = [t for t in todo if t["id"] not in done or done[t["id"]].get("error")]
+    # (cas, clé) : une tâche de l'agent est jouée TRIALS fois, sous les clés T01#1, T01#2...
+    runs = []
+    for t in tests:
+        if t["category"] == "task" and level < 2:
+            continue
+        n = TRIALS if t["category"] == "task" else 1
+        runs += [(t, f"{t['id']}#{k}" if n > 1 else t["id"]) for k in range(1, n + 1)]
+    todo = [(t, key) for t, key in runs if key not in done or done[key].get("error")]
     print(f"\n=== Niveau {level} : {len(todo)} cas à jouer ===")
 
     config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    for i, t in enumerate(todo, 1):
-        out = module.answer(t["question"], test_id=t["id"], save_trace=False)
-        tr = out["trace"]
-        row = {
-            "id": t["id"], "category": t["category"], "level": level,
-            "question": t["question"], "answer": out["answer"],
-            "sources": out.get("sources", []),
-            "retrieved": [{"chunk_id": c["chunk_id"], "doc_id": c["doc_id"], "text": c["text"], "score": c["score"]}
-                          for c in out.get("retrieved", [])],
-            "error": tr["error"], "total_tokens": tr["total_tokens"], "latency_s": tr["latency_s"],
-            "trace": tr,
-        }
+    for i, (t, key) in enumerate(todo, 1):
+        row = {"id": key, "test_id": t["id"], "category": t["category"], "question": t["question"],
+               **play(level, module, t)}
         row["scores"] = score_case(t, row) if not row["error"] else {}
         with open(raw_file(level), "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
         status = "ERREUR " + row["error"][:60] if row["error"] else row["scores"]
-        print(f"  [{i}/{len(todo)}] {t['id']}  {status}")
+        print(f"  [{i}/{len(todo)}] {key}  {status}")
         if pause:
             time.sleep(pause)
 
@@ -171,17 +223,23 @@ def rate(values: list) -> str:
 def summarize(level: int, tests: list[dict]) -> dict | None:
     rows = load_raw(level)
     by_id = {t["id"]: t for t in tests}
-    rows = [r for r in rows.values() if r["id"] in by_id and not r.get("error")]
+    tid = lambda r: r.get("test_id", r["id"])  # noqa: E731
+    rows = [r for r in rows.values() if tid(r) in by_id and not r.get("error")]
     if not rows:
         return None
     for r in rows:   # on renote toujours : une règle corrigée s'applique sans rien rejouer
-        r["scores"] = score_case(by_id[r["id"]], r)
+        r["scores"] = score_case(by_id[tid(r)], r)
+    trials = {}
+    for r in rows:
+        if r["category"] == "task":
+            trials.setdefault(tid(r), []).append(r["scores"]["task_ok"])
     by_cat = lambda c: [r["scores"] for r in rows if r["category"] == c]  # noqa: E731
     doc, absent = by_cat("doc"), by_cat("absent")
     behav = [s["behavior_ok"] for s in by_cat("ambiguous") + by_cat("offtopic")]
     ranks = [s.get("rank_passage") for s in doc] if level >= 1 else []
     tokens = [r["total_tokens"] for r in rows]
-    latency = [compute_latency(r["trace"]) for r in rows]
+    latency = [sum(compute_latency(t) for t in r.get("traces", [r["trace"]])) for r in rows]
+    full = [v for v in trials.values() if len(v) >= TRIALS]
     return {
         "Niveau": level,
         "Recall@5": rate([r is not None and r <= K for r in ranks]) if ranks else "—",
@@ -191,8 +249,8 @@ def summarize(level: int, tests: list[dict]) -> dict | None:
         "Abstention": rate([s["abstained"] for s in absent]),
         "Fausses abst.": rate([s["false_abstention"] for s in doc]),
         "Précision/refus": rate(behav),
-        "Succès tâches": "—",
-        "pass^3": "—",
+        "Succès tâches": rate([ok for v in trials.values() for ok in v]) if trials else "—",
+        "pass^3": rate([all(v) for v in full]) if full else "—",
         "Tokens/req.": f"{statistics.mean(tokens):.0f}",
         "Latence (s)": f"{statistics.mean(latency):.2f} (méd. {statistics.median(latency):.2f})",
         "Cas joués": len(rows),
