@@ -110,11 +110,16 @@ class Agent:
     """Une conversation : historique, liste « à voir », actions en attente de confirmation."""
 
     level = 2
+    system_prompt = SYSTEM_PROMPT
+    max_searches = None   # niveau 2 : pas de limite propre aux recherches (seulement MAX_STEPS)
 
     def __init__(self, watchlist: Watchlist | None = None, search=None, top_k: int = TOP_K):
         self.watchlist = watchlist if watchlist is not None else Watchlist()
-        self.search = search or (lambda query, k: get_retriever().search(query, k=k))   # niveau 3 : RAG avancé
+        # search(requête de l'agent, k, question de l'utilisateur) ; le niveau 2 ignore la question
+        self.search = search or (lambda query, k, question: get_retriever().search(query, k=k))
         self.top_k = top_k
+        self.question = ""
+        self.searches = 0
         self.history: list[dict] = []     # messages user / assistant (sans le détail des outils)
         self.pending: list[dict] = []     # actions proposées, en attente du « oui »
         self.retrieved: list[dict] = []   # passages numérotés [1], [2]... vus pendant la requête
@@ -123,7 +128,11 @@ class Agent:
 
     def _tool(self, name: str, args: dict):
         if name == "search_documents":
-            chunks = self.search(args["query"], self.top_k)
+            self.searches += 1
+            if self.max_searches and self.searches > self.max_searches:
+                raise ValueError(f"limite de {self.max_searches} recherches atteinte : réponds avec les "
+                                 f"passages déjà obtenus, ou « {config.ABSTAIN_MARKER}. »")
+            chunks = self.search(args["query"], self.top_k, self.question)
             start = len(self.retrieved)
             self.retrieved += chunks
             return [{"ref": f"[{start + i + 1}]", "film": f"{c['title']} ({c['year']})",
@@ -191,6 +200,7 @@ class Agent:
     def ask(self, user_text: str, test_id: str | None = None, save_trace: bool = True) -> dict:
         trace = Trace(level=self.level, query=user_text, test_id=test_id)
         self.retrieved = []
+        self.question, self.searches = user_text, 0
         answer, error = "", None
 
         # Réponse à une demande de confirmation : c'est le code qui exécute, pas le LLM.
@@ -218,7 +228,7 @@ class Agent:
                 "pending": list(self.pending), "trace": trace.data}
 
     def _loop(self, user_text: str, trace: Trace) -> str:
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}, *self.history,
+        messages = [{"role": "system", "content": self.system_prompt}, *self.history,
                     {"role": "user", "content": user_text}]
         for step in range(MAX_STEPS):
             if trace.data["total_tokens"] > MAX_TOTAL_TOKENS:

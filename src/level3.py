@@ -1,17 +1,36 @@
 """Niveau 3 : l'agent du niveau 2, avec le RAG AVANCÉ (recherche hybride + reranking).
 
-Seul l'outil search_documents change : il passe par src/advanced_retriever.py (mode « rerank »)
-et renvoie TOP_K = 3 passages au lieu de 5. Pari de l'extension : le reranker classe assez bien
-pour qu'envoyer moins de passages au LLM (donc moins de tokens) ne coûte pas d'exactitude.
-Tout le reste (outils TMDB, liste « à voir », confirmation, règles) est identique au niveau 2 :
-la comparaison 2 → 3 mesure donc l'apport du RAG avancé, et rien d'autre.
+Version 1 (résultats : results/raw_level3_v1.jsonl) : seul search_documents changeait (mode
+« rerank », 3 passages au lieu de 5). Le diagnostic de ses 3 échecs a montré 3 causes, sans lien
+avec le reranker lui-même :
+  - D07 : l'agent a reformulé sa recherche EN ANGLAIS (corpus français) → mauvais passages ;
+  - H12 : question sur un peintre jugée « hors cinéma » → refus ;
+  - HX3 : 8 recherches d'affilée sur une information absente, jusqu'à la limite d'étapes.
+
+Version 2 (actuelle) : trois corrections, une par cause.
+  1. search_documents cherche avec la requête de l'agent ET la question de l'utilisateur ;
+     le reranker garde pour chaque passage sa meilleure note (AdvancedRetriever.search_multi).
+  2. Règles ajoutées au prompt : requêtes en français ; les coulisses, inspirations et références
+     d'un film font partie du cinéma.
+  3. Au plus MAX_SEARCHES recherches par question ; au-delà, l'outil renvoie une erreur qui
+     demande de répondre avec ce qui est déjà trouvé, ou « Je ne sais pas ».
+Le reste (outils TMDB, liste « à voir », confirmation, règles métier) est identique au niveau 2.
 
 Usage :  python -m src.level3        (conversation interactive)
 """
+import config
 from src import level2
 from src.watchlist import Watchlist
 
 TOP_K = 3
+MAX_SEARCHES = 3
+
+SYSTEM_PROMPT = level2.SYSTEM_PROMPT + f"""
+9. Rédige les requêtes de search_documents en français, avec les mots de la question.
+10. Les coulisses, inspirations, références, analyses et adaptations d'un film ou d'une série \
+(peintre, roman, musique, tournage...) font partie du cinéma : ce n'est pas hors sujet.
+11. Au plus {MAX_SEARCHES} recherches par question. Si elles ne donnent pas la réponse, \
+réponds « {config.ABSTAIN_MARKER}. » au lieu de chercher encore."""
 
 _retriever = None
 
@@ -26,12 +45,14 @@ def get_retriever():
     return _retriever
 
 
-def _search(query: str, k: int) -> list[dict]:
-    return get_retriever().search(query, k=k, mode="rerank")
+def _search(query: str, k: int, question: str = "") -> list[dict]:
+    return get_retriever().search_multi([question, query], k=k)
 
 
 class Agent(level2.Agent):
     level = 3
+    system_prompt = SYSTEM_PROMPT
+    max_searches = MAX_SEARCHES
 
     def __init__(self, watchlist: Watchlist | None = None):
         super().__init__(watchlist, search=_search, top_k=TOP_K)
