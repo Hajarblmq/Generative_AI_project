@@ -81,10 +81,16 @@ def render_sources(sources: list[dict]) -> None:
     """Chaque source est un billet : rang et siège fictifs, pour l'ambiance."""
     if not sources:
         return
+    seen, unique = set(), []
+    for s in sources:   # une source par couple film et section : pas de billets en double
+        key = (s["title"], s["section"])
+        if key not in seen:
+            seen.add(key)
+            unique.append(s)
     tickets = "".join(
         f"<span class='ticket'>{s['title']} · {s['section']}"
-        f"<small>Rang A · Siège {s['n']}</small></span>"
-        for s in sources)
+        f"<small>Rang A · Siège {i}</small></span>"
+        for i, s in enumerate(unique, start=1))
     st.markdown(f"<div>{tickets}</div>", unsafe_allow_html=True)
 
 
