@@ -1,0 +1,17 @@
+[
+  {
+    "Niveau": 2,
+    "Recall@5": "1.00 (12/12)",
+    "MRR": "0.90",
+    "Exactitude": "1.00 (12/12)",
+    "Sources": "1.00 (12/12)",
+    "Abstention": "1.00 (2/2)",
+    "Fausses abst.": "0.00 (0/12)",
+    "Précision/refus": "—",
+    "Succès tâches": "—",
+    "pass^3": "—",
+    "Tokens/req.": "3579",
+    "Latence (s)": "9.18 (méd. 13.23)",
+    "Cas joués": 14
+  }
+]

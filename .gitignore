@@ -14,3 +14,10 @@ traces/
 .vscode/
 .idea/
 .DS_Store
+
+# Fichiers générés (recalculables)
+data/chunks.jsonl
+data/index/
+
+# Liste « à voir » personnelle (état local)
+data/watchlist.json
