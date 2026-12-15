@@ -28,6 +28,7 @@ Usage :
     python eval.py --table             # renoter et réafficher le tableau sans rien rejouer
     python eval.py --set hard          # seulement les questions difficiles (champ "set": "hard")
     python eval.py --set initial       # seulement le jeu de test initial
+    python eval.py --categories doc absent   # seulement certaines catégories (économise le quota API)
 """
 import argparse
 import importlib
@@ -282,6 +283,7 @@ def main():
     p.add_argument("--fresh", action="store_true", help="rejouer les cas choisis même s'ils sont déjà faits")
     p.add_argument("--table", action="store_true", help="afficher le tableau sans rien rejouer")
     p.add_argument("--pause", type=float, default=0, help="secondes entre deux cas (limite de débit)")
+    p.add_argument("--categories", nargs="+", choices=["doc", "absent", "task", "ambiguous", "offtopic"])
     p.add_argument("--set", choices=["all", "initial", "hard"], default="all",
                    help="jeu de test : tout, initial (41 cas) ou difficile (ajouté ensuite)")
     args = p.parse_args()
@@ -289,6 +291,8 @@ def main():
     tests = [json.loads(l) for l in open(config.TESTS_FILE, encoding="utf-8") if l.strip()]
     if args.set != "all":
         tests = [t for t in tests if t.get("set", "initial") == args.set]
+    if args.categories:
+        tests = [t for t in tests if t["category"] in args.categories]
     if args.only:
         wanted = set(args.only.split(","))
         tests = [t for t in tests if t["id"] in wanted]
@@ -296,7 +300,10 @@ def main():
     if not args.table:
         for level in args.levels:
             run_level(level, tests, args.fresh, args.pause)
-    print_table(args.levels, tests, "results" if args.set == "all" else f"results_{args.set}")
+    name = "results" + ("" if args.set == "all" else f"_{args.set}")
+    if args.only or args.categories:   # tableau partiel : ne pas écraser results.md
+        name += "_partiel"
+    print_table(args.levels, tests, name)
 
 
 if __name__ == "__main__":

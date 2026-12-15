@@ -116,6 +116,20 @@ class AdvancedRetriever:
             raise ValueError(f"mode inconnu : {mode} (choisir parmi {self.MODES})")
         return [{**self.chunks[i], "score": round(float(s), 4)} for i, s in ranked]
 
+    def search_multi(self, queries: list[str], k: int = 5) -> list[dict]:
+        """Plusieurs formulations (ex. la question de l'utilisateur ET la requête de l'agent) :
+        on réunit les candidats hybrides de chacune, puis le reranker garde, pour chaque passage,
+        sa meilleure note parmi les formulations."""
+        queries = [q for q in dict.fromkeys(queries) if q and q.strip()]
+        pool = list(dict.fromkeys(i for q in queries for i, _ in self._hybrid(q, RERANK_POOL)))
+        pairs = [(q, self.chunks[i]["text"]) for q in queries for i in pool]
+        scores = get_reranker().predict(pairs)
+        best = {}
+        for (q, _), i, s in zip(pairs, pool * len(queries), scores):
+            best[i] = max(best.get(i, float("-inf")), float(s))
+        ranked = sorted(best.items(), key=lambda x: -x[1])[:k]
+        return [{**self.chunks[i], "score": round(s, 4)} for i, s in ranked]
+
 
 if __name__ == "__main__":
     question = " ".join(sys.argv[1:]) or "Dans Retour vers le futur, comment s'appelle le chien du Doc en 1955 ?"
