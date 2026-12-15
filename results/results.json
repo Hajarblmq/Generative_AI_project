@@ -46,17 +46,17 @@
   },
   {
     "Niveau": 3,
-    "Recall@5": "0.94 (15/16)",
-    "MRR": "0.91",
-    "Exactitude": "0.94 (15/16)",
-    "Sources": "1.00 (16/16)",
-    "Abstention": "—",
-    "Fausses abst.": "0.00 (0/16)",
-    "Précision/refus": "—",
-    "Succès tâches": "—",
-    "pass^3": "—",
-    "Tokens/req.": "2513",
-    "Latence (s)": "9.72 (méd. 12.96)",
-    "Cas joués": 16
+    "Recall@5": "0.94 (31/33)",
+    "MRR": "0.92",
+    "Exactitude": "0.94 (31/33)",
+    "Sources": "0.97 (32/33)",
+    "Abstention": "0.88 (7/8)",
+    "Fausses abst.": "0.00 (0/33)",
+    "Précision/refus": "1.00 (2/2)",
+    "Succès tâches": "1.00 (30/30)",
+    "pass^3": "1.00 (10/10)",
+    "Tokens/req.": "3985",
+    "Latence (s)": "13.93 (méd. 13.04)",
+    "Cas joués": 73
   }
 ]
