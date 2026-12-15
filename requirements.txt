@@ -6,3 +6,4 @@ requests>=2.31
 # Les dépendances des étapes suivantes (embeddings, BM25, Streamlit) seront ajoutées au fur et à mesure.
 sentence-transformers>=3.0
 numpy>=1.26
+streamlit>=1.40
