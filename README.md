@@ -79,6 +79,7 @@ python eval.py --levels 0 1 2 3                  # all levels, 56 cases
 python eval.py --levels 0 1 2 3 --set initial    # all levels, initial set only (41 cases)
 python eval.py --levels 3 --set hard --pause 3   # level 3, hard set (15 cases)
 python eval.py --table                           # prints the tables from saved results, no LLM call
+python eval.py --set hard --table                # hard set table only, no LLM call
 python scripts/eval_retrieval.py --modes dense bm25 hybrid rerank   # retrieval-only comparison
 ```
 
@@ -111,11 +112,20 @@ Retrieval comparison, Recall@1 (`scripts/eval_retrieval.py`):
 | Mode | Recall@1 | Recall@1, hard questions |
 |---|---|---|
 | Dense | 0.76 | 0.67 |
-| BM25 | 0.85 | — |
-| Hybrid (BM25 + dense, RRF) | 0.85 | — |
+| BM25 | 0.85 | 0.83 |
+| Hybrid (BM25 + dense, RRF) | 0.85 | 0.83 |
 | Reranker | 0.94 | 0.92 |
 
-Level 3 is measured on its version 1. Version 2 is on the `niveau3-v2` branch and has not been evaluated yet, because of the API quota. The hard set has not been run for level 3.
+Level 3 is measured on its version 1 (73 of 76 runs: A03, O01 and O02 could not run because of the API quota). Version 2 is on the `niveau3-v2` branch and has not been evaluated, because of the API quota.
+
+Hard set only (`results/results_hard.md`):
+
+| Level | Accuracy (12) | Abstention (3) | Tokens per request |
+|---|---|---|---|
+| 0 | 0.17 (2/12) | 0.33 (1/3) | 652 |
+| 1 | 1.00 (12/12) | 1.00 (3/3) | 1516 |
+| 2 | 1.00 (12/12) | 1.00 (2/2)* | 3579 |
+| 3 (v1) | 0.92 (11/12) | 0.67 (2/3) | 4447 |
 
 ## Structure
 
