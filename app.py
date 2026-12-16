@@ -2,17 +2,25 @@
 
 Lancement :  streamlit run app.py
 
-L'interface ne contient aucune logique métier : elle appelle l'agent du niveau 3
-(src/level3.py), qui gère la conversation, les sources et la liste « à voir ».
-Les confirmations passent par le même chemin que dans le terminal : les boutons
-envoient « oui » ou « non » à l'agent, et c'est le code qui exécute l'action.
+L'interface ne contient aucune logique métier. Elle choisit un niveau (0 à 3), envoie la
+question à ce niveau, puis affiche la réponse, ses sources, son coût (tokens, temps) et sa
+trace (étapes et outils). Pour les niveaux 2 et 3, les confirmations passent par le code :
+les boutons envoient « oui » ou « non » à l'agent.
 """
 import streamlit as st
 
-from src import level3
+from src import level0, level1, level2, level3
 from src.watchlist import Watchlist
 
 st.set_page_config(page_title="CinéBot", page_icon=":material/movie:", layout="wide")
+
+LEVELS = {
+    0: "0 · sans documents",
+    1: "1 · RAG",
+    2: "2 · agent",
+    3: "3 · RAG avancé",
+}
+AGENT_LEVELS = (2, 3)
 
 STYLE = """
 <style>
@@ -27,12 +35,10 @@ h4 { color: #d4a64a !important; font-size: 16px !important; font-weight: 500 !im
 .marquee { display: flex; justify-content: center; gap: 10px; padding: 8px 0 0; }
 .bulb { width: 9px; height: 9px; border-radius: 50%; background: #d4a64a; }
 .bulb.cream { background: #f3e9d2; }
-.title { font-size: 46px; color: #d4a64a; margin: 6px 0 0; letter-spacing: 1px; }
 .tagline { font-style: italic; color: #b9a88a; margin: 0 0 6px; font-size: 17px; }
 .stub-line { border-top: 1px dashed #d4a64a; margin: 6px 0 18px; opacity: .6; }
 .bubble { background: #7a1020; border: 1px solid #d4a64a; border-radius: 14px; padding: 12px 14px; color: #f3e9d2; }
 .bubble b { color: #d4a64a; font-weight: 500; }
-.section-title { color: #d4a64a; font-size: 16px; margin: 18px 0 8px; letter-spacing: .5px; }
 .sidebar-line { border-top: 1px solid #d4a64a; opacity: .35; margin: 14px 0 0; }
 .seat { border: 1px solid #d4a64a; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; color: #f3e9d2; background: #1f1515; }
 .seat small { color: #b9a88a; }
@@ -42,9 +48,11 @@ h4 { color: #d4a64a !important; font-size: 16px !important; font-weight: 500 !im
 .confirm { background: #7a1020; border-radius: 12px; padding: 12px 16px; color: #f3e9d2; margin: 12px 0 6px;
            border: 1px solid #d4a64a; }
 .muted { color: #b9a88a; font-size: 13px; font-style: italic; }
+[data-testid="stCaptionContainer"] { color: #b9a88a !important; }
 [data-testid="stChatMessage"] { background: #2a1c1c; border-radius: 12px; border-left: 3px solid #d4a64a; }
 [data-testid="stChatInput"] { background: #2a1c1c; border: 1px solid #d4a64a; }
 [data-testid="stChatInput"] textarea { background: #2a1c1c; color: #f3e9d2; }
+[data-testid="stExpander"] { border: 1px solid #d4a64a; border-radius: 8px; background: #1f1515; }
 button[kind="primary"] { background: #d4a64a !important; color: #1b1212 !important; border: none !important; }
 button[kind="secondary"] { background: transparent !important; color: #f3e9d2 !important; border: 1px solid #d4a64a !important; }
 button[kind="secondary"]:hover { background: #2a1c1c !important; }
@@ -58,31 +66,46 @@ EXAMPLES = [
 ]
 
 
-def get_agent() -> level3.Agent:
-    """Une conversation par session de navigateur. La liste « à voir » est partagée (data/watchlist.json)."""
-    if "agent" not in st.session_state:
-        st.session_state.agent = level3.Agent(Watchlist())
-        st.session_state.messages = []   # {"role", "content", "sources"}
-    return st.session_state.agent
+def conv_state(level: int) -> dict:
+    """Conversation propre à chaque niveau : messages et, pour les niveaux 2 et 3, l'agent."""
+    convs = st.session_state.setdefault("convs", {})
+    if level not in convs:
+        convs[level] = {"messages": [], "agent": None}
+    return convs[level]
 
 
-def send(text: str) -> None:
-    """Envoie un message à l'agent et garde la réponse et ses sources."""
-    out = get_agent().ask(text)
-    st.session_state.messages.append({"role": "user", "content": text})
-    st.session_state.messages.append({
+def get_agent(level: int):
+    state = conv_state(level)
+    if state["agent"] is None:
+        cls = level2.Agent if level == 2 else level3.Agent
+        state["agent"] = cls(Watchlist())
+    return state["agent"]
+
+
+def send(level: int, text: str) -> None:
+    """Envoie la question au niveau choisi et garde la réponse avec son coût et sa trace."""
+    state = conv_state(level)
+    if level in AGENT_LEVELS:
+        out = get_agent(level).ask(text)
+    else:
+        history = [{"role": m["role"], "content": m["content"]} for m in state["messages"]]
+        answer_fn = level0.answer if level == 0 else level1.answer
+        out = answer_fn(text, history=history)
+    state["messages"].append({"role": "user", "content": text})
+    state["messages"].append({
         "role": "assistant",
         "content": out["answer"] or f"Une erreur est survenue : {out['trace']['error']}",
-        "sources": out["sources"],
+        "sources": out.get("sources", []),
+        "trace": out["trace"],
     })
 
 
 def render_sources(sources: list[dict]) -> None:
-    """Chaque source est un billet : rang et siège fictifs, pour l'ambiance."""
+    """Une source par film et section, en billets."""
     if not sources:
         return
     seen, unique = set(), []
-    for s in sources:   # une source par couple film et section : pas de billets en double
+    for s in sources:
         key = (s["title"], s["section"])
         if key not in seen:
             seen.add(key)
@@ -94,18 +117,43 @@ def render_sources(sources: list[dict]) -> None:
     st.markdown(f"<div>{tickets}</div>", unsafe_allow_html=True)
 
 
-def render_sidebar(agent: level3.Agent) -> None:
+def cost_line(trace: dict) -> str:
+    latency = trace.get("latency_s")
+    temps = f"{latency:.1f} s" if isinstance(latency, (int, float)) else "temps inconnu"
+    return (f"{trace.get('total_tokens', 0)} tokens · {trace.get('llm_calls', 0)} appels LLM · "
+            f"{temps} · modèle {trace.get('model', '?')}")
+
+
+def render_trace(trace: dict) -> None:
+    """Volet dépliable : chaque étape, avec ses détails (outils, arguments, tokens, confirmations)."""
+    with st.expander("Trace de la réponse"):
+        steps = trace.get("steps", [])
+        if not steps:
+            st.caption("Aucune étape enregistrée.")
+        for i, step in enumerate(steps, start=1):
+            t = step.get("t")
+            temps = f" · {t:.2f} s" if isinstance(t, (int, float)) else ""
+            st.markdown(f"{i}. `{step.get('kind', '?')}`{temps}")
+            details = {k: v for k, v in step.items() if k not in ("kind", "t")}
+            if details:
+                st.json(details, expanded=False)
+        if trace.get("error"):
+            st.error(trace["error"])
+
+
+def render_sidebar(level: int) -> None:
     with st.sidebar:
         st.markdown("<div class='bubble'><b>Bonsoir !</b><br>Quel film cherchez-vous ce soir ?</div>",
                     unsafe_allow_html=True)
+        st.radio("Niveau", options=list(LEVELS), format_func=lambda k: LEVELS[k], index=3, key="level")
         st.markdown("#### :material/confirmation_number: Comment ça marche")
         st.markdown(
-            ":material/looks_one: Posez votre question\n\n"
-            ":material/looks_two: Lisez les sources citées\n\n"
-            ":material/looks_3: Confirmez vos ajouts")
+            ":material/looks_one: Choisissez un niveau\n\n"
+            ":material/looks_two: Posez votre question\n\n"
+            ":material/looks_3: Lisez la trace et le coût")
         st.markdown("<div class='sidebar-line'></div>", unsafe_allow_html=True)
         st.markdown("#### :material/event_seat: Ma liste « à voir »")
-        items = agent.watchlist.items
+        items = Watchlist().items
         if not items:
             st.markdown("<span class='muted'>Aucun film pour l'instant.</span>", unsafe_allow_html=True)
         for i, film in enumerate(items, start=1):
@@ -118,45 +166,51 @@ def render_sidebar(agent: level3.Agent) -> None:
 
 def main() -> None:
     st.markdown(STYLE, unsafe_allow_html=True)
-    agent = get_agent()
-    render_sidebar(agent)
+    level = st.session_state.get("level", 3)
+    render_sidebar(level)
+    state = conv_state(level)
 
     bulbs = "".join(f"<div class='bulb{' cream' if i % 2 else ''}'></div>" for i in range(15))
     st.markdown(f"<div class='marquee'>{bulbs}</div>", unsafe_allow_html=True)
     st.markdown("# :material/movie: CinéBot")
-    st.markdown("<p class='tagline'>Votre salle de projection personnelle</p>", unsafe_allow_html=True)
+    st.markdown(f"<p class='tagline'>Votre salle de projection personnelle · niveau {LEVELS[level]}</p>",
+                unsafe_allow_html=True)
     st.markdown("<div class='stub-line'></div>", unsafe_allow_html=True)
 
-    if not st.session_state.messages:
+    if not state["messages"]:
         st.markdown("<span class='muted'>Séance d'ouverture : essayez l'une de ces questions.</span>",
                     unsafe_allow_html=True)
         cols = st.columns(len(EXAMPLES))
         for col, example in zip(cols, EXAMPLES):
-            if col.button(example, icon=":material/theaters:", key=f"ex-{example}"):
-                send(example)
+            if col.button(example, icon=":material/theaters:", key=f"ex-{level}-{example}"):
+                send(level, example)
                 st.rerun()
 
-    for msg in st.session_state.messages:
-        avatar = ":material/person:" if msg["role"] == "user" else ":material/local_activity:"
-        with st.chat_message(msg["role"], avatar=avatar):
-            st.markdown(msg["content"])
-            if msg["role"] == "assistant":
+    for msg in state["messages"]:
+        if msg["role"] == "user":
+            with st.chat_message("user", avatar=":material/person:"):
+                st.markdown(msg["content"])
+        else:
+            with st.chat_message("assistant", avatar=":material/local_activity:"):
+                st.markdown(msg["content"])
                 render_sources(msg.get("sources", []))
+                st.caption(cost_line(msg["trace"]))
+                render_trace(msg["trace"])
 
-    # Actions en attente : l'utilisateur confirme ou annule avec les boutons.
-    if agent.pending:
+    agent = state["agent"]
+    if level in AGENT_LEVELS and agent is not None and agent.pending:
         st.markdown("<div class='confirm'>Confirmez-vous cette modification ?</div>", unsafe_allow_html=True)
         col_oui, col_non, _ = st.columns([1, 1, 4])
         if col_oui.button("Oui", type="primary", icon=":material/check:"):
-            send("oui")
+            send(level, "oui")
             st.rerun()
         if col_non.button("Non", type="secondary", icon=":material/close:"):
-            send("non")
+            send(level, "non")
             st.rerun()
 
     question = st.chat_input("Parlez-moi d'un film, d'une série, d'un réalisateur...")
     if question:
-        send(question)
+        send(level, question)
         st.rerun()
 
 
